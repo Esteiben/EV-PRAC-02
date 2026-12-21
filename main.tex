@@ -130,11 +130,11 @@
 		\textbf{Criterio del caso} & \textbf{Monolito modular} & \textbf{SOA (servicios)} & \textbf{Microservicios síncronos} & \textbf{Microservicios con cola de mensajes} \\
 		\midrule
 		Portal lento que bloquea el registro de lotes & No cambia: comparte recursos & Resuelve: permite aislar el portal. & Resuelve: permite escalar el portal por separado. & Resuelve: aisla el portal y actualiza datos mediante mensajes. \\
-		Servicio de certificados que tarda 30 s & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		Cortes de internet de 10 a 40 min & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		Actualizar sin detener el sistema & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		Equipo de 4 desarrolladores & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		Costo de operación con 3 servidores & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
+		Servicio de certificados que tarda 30 s & No cambia: las llamadas pueden ser bloqueantes & No cambia si la comunicación es síncrona & Empeora si la espera se propaga entre servicios & Resuelve: procesa los certificados sin bloquear los pagos. \\
+		Cortes de internet de 10 a 40 min & No cambia: depende de la conexión central & No cambia: los servicios remotos quedan inaccesibles & No cambia: las particiones requieren conexión & Resuelve: si incorpora almacenamiento local y sincronizacion despues de la interrupción. \\
+		Actualizar sin detener el sistema & No cambia: requiere un despliegue conjunto & Resuelve: permite actualizar servicios individialmente & Resuelve: permite despliegue independiente de cada servicio & Resuelve: conserva mensajes pendientes durante las actualizaciones. \\
+		Equipo de 4 desarrolladores & Resuelve: simplifica el mantenimiento & Empeora: requiere integrar varios servicios & Empeora:aumenta las dependencias y el mantenimiento. & Emepora: añade gestion del broker y los consumidores. \\
+		Costo de operación con 3 servidores & Resuelve: requiere menos infraestructura & Empeora: añade costos de integración & Empeora: requiere gestionar multiples servicios & Empeora: añade recursos para la mensajeria \\
 		\bottomrule
 	\end{tabularx}
 	\renewcommand{\arraystretch}{1}
@@ -142,14 +142,21 @@
 \end{respuesta}
 
 \begin{respuesta}[a.2 -- Decisión y opciones descartadas]
-	\textbf{Opción elegida (o combinación):} \guia{...}
-	\vspace{0.8cm}
+	\textbf{Opción elegida (o combinación):} 
+	Para este caso propongo una arquitectura híbrida, con un nucleo modula que agrupe los registros por lotes, el control de la calidad y los pagos. El portal de compradores y la gestion de los certificados puede funcionar como servicios independientes, utilizando REST y una cola de mensajes con RabbitMQ según las necesidades de las operaciones.
+	\vspace{0.5cm}
 
-	\textbf{Por qué descarto cada una de las otras opciones (con datos del caso):} \guia{...}
-	\vspace{1.6cm}
+	\textbf{Por qué descarto cada una de las otras opciones (con datos del caso):} 
+	\begin{itemize}
+		\item \textbf{Monolito modular puro:} este mantiene el riesgo de que el tráfico del portal afecte al registro de los 3000 lotes diarios y tambien requiere despliegues conjutnos, que actualmente provocan detenciones del sistema durante una hora.
+		\item \textbf{SOA:} las solicitudes de certificados pueden bloquear operaciones durante 30 seg y los cortes de internet de 10 a 40 minutos afectan la comunicación de los servicios centrales
+		\item \textbf{Microservicios síncronos:} la demora del servicio de certificados puede propagarse entre servicios pendientes. Además, administrar varios servicios resultaria complejo para un equipo de solo 4 desarrolladores.
+		\item \textbf{Microservicios con cola de mensajes:} Dividir las cinco funciones en microservicios independientes aumenta la complejidad de mantenimiento para los 4 desarrolladores y los costos de operacion con solamente 3 servidores.
+	\end{itemize}
 
-	\textbf{Qué pierdo al elegir esta opción:} \guia{...}
-	\vspace{0.8cm}
+	\textbf{Qué pierdo al elegir esta opción:} 
+	Se incrementa la complejidad con respecto al monolito original, debido a la administración de RabbitMQ, los reintentos y la sincronización de los datos. Tambien se acepta que el portal muestre por un tiempo informacion desactualizada y que los módulos compartan el ciclo de desliegue.
+	\vspace{0.5cm}
 \end{respuesta}
 
 % ---------------- Inciso b ----------------
