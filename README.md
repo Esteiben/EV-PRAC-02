@@ -6,6 +6,10 @@ Pregunta 1: Decision de arquitectura distribuida
 
 - MiKTeX o TeX Live
 - Compilador de pdfLaTeX
+- Paquetes LaTeX: babel (español), inputenc, fontenc,
+  lmodern, microtype, geometry, xcolor, graphicx,
+  booktabs, array, tabularx, enumitem, fancyhdr,
+  lastpage, needspace, tcolorbox, TikZ e hyperref.
 
 ## Instrucciones de compilacion
 

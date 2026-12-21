@@ -163,20 +163,8 @@
 \inciso{b}{0,6/10} Dibuja los componentes de la opción que elegiste y cómo se comunican. Distingue con líneas distintas la comunicación síncrona de la asíncrona, e indica qué funciones del caso separas y cuáles dejas juntas.
 
 \begin{respuesta}[b.1 -- Diagrama de componentes y comunicación]
-	\guia{Reemplace el esqueleto por su diagrama. Use líneas continuas para comunicación sincrónica y discontinuas para asíncrona.}
-
 	\begin{center}
-		\begin{tikzpicture}[
-			comp/.style={draw=uteqBlue, fill=uteqBlue!6, rounded corners=2pt, minimum width=3cm, minimum height=0.9cm, align=center, font=\small},
-			sinc/.style={-{Stealth}, thick, uteqBlue},
-			asinc/.style={-{Stealth}, thick, dashed, uteqTeal}
-			]
-			\node[comp] (c1) {Componente 1};
-			\node[comp, right=1.6cm of c1] (c2) {Componente 2};
-			\node[comp, below=1.2cm of c1] (c3) {Componente 3};
-			\draw[sinc] (c1) -- node[above, font=\scriptsize]{protocolo} (c2);
-			\draw[asinc] (c1) -- node[left, font=\scriptsize]{evento} (c3);
-		\end{tikzpicture}
+		\includegraphics[width=0.95\linewidth]{arquitectura.drawio.png}
 	\end{center}
 \end{respuesta}
 
@@ -186,11 +174,11 @@
 		\toprule
 		\textbf{Función del caso} & \textbf{¿Separada o junta?} & \textbf{Con qué componente queda y por qué} \\
 		\midrule
-		Registro de lotes (acopio) & \guia{...} & \guia{...} \\
-		Control de calidad & \guia{...} & \guia{...} \\
-		Pago a productores & \guia{...} & \guia{...} \\
-		Certificado fitosanitario & \guia{...} & \guia{...} \\
-		Portal de compradores & \guia{...} & \guia{...} \\
+		Registro de lotes (acopio) & Junta & Núcleo modulular, con almacenamiento local para continuar registrando durante los cortes de internet. \\
+		Control de calidad & Junta & Núcleo modular, porque depende de los datos de los lotes. \\
+		Pago a productores & Junta & Núcleo modular, vinculado a la aprobacion de calidad. Se procesa de forma asincrona \\
+		Certificado fitosanitario & Separada & Servicio independietne, para que los 30 seg de espera del servicio externo no a registro ni pagos. \\
+		Portal de compradores & Separada & Servicio con bd propia, para evitar que las consultas de compradores afecteb al registro de los 3000 lotes diarios. \\
 		\bottomrule
 	\end{tabularx}
 	\renewcommand{\arraystretch}{1}
@@ -206,10 +194,10 @@
 		\toprule
 		\textbf{Interacción} & \textbf{Síncrona o asíncrona} & \textbf{Tecnología} & \textbf{Si el receptor está caído} & \textbf{Justificación con datos del caso} \\
 		\midrule
-		1. El centro de acopio registra un lote & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		2. Se solicita el certificado al servicio externo & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		3. Un comprador consulta el estado de su lote & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		4. Al aprobarse la calidad, se genera el pago & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
+		1. El centro de acopio registra un lote & Síncrona & REST/HTTPS & Guarda el lote localmente y reintenta la sincronización. & Permite confirmar el registro y continuar trabajando durante cortes de 10 a 40 minutos. \\ 
+		2. Se solicita el certificado al servicio externo & Asíncrona & RabbitMQ & La solicitud permanece pendiente y se reintenta. & El servicio externo tarda hasta 30 segundos y no debe bloquear los pagos. \\
+		3. Un comprador consulta el estado de su lote & Síncrona & REST/HTTPS & Si el portal falla, la consulta o está disponible. Si falla el núcleo, consulta la copia local. & El comprador necesita una respuesta inmediata sin afectar el registro de los 3000 lotes diarios. \\
+		4. Al aprobarse la calidad, se genera el pago & Asíncrona & RabbitMQ & El mensaje permanece pendiente  asta que el consumidor se recupere, evitando pagos  uplicados. & Desacopla el procesamiento de pagos y evita  interrumpir el registro de lotes. \\
 		\bottomrule
 	\end{tabularx}
 	\renewcommand{\arraystretch}{1}
@@ -217,9 +205,29 @@
 \end{respuesta}
 
 \begin{respuesta}[c.2 -- ¿Cola de mensajes o registro de eventos?]
-	\textbf{Para las interacciones asíncronas elijo:} \guia{cola de mensajes / registro de eventos / ambos.}\\
-	\textbf{Justificación (orden de los mensajes, si hay que volver a leer eventos pasados, número de consumidores, costo de operación):} \guia{...}
-	\vspace{1.2cm}
+
+    \textbf{Para las interacciones asíncronas elijo:}
+    Cola de mensajes mediante RabbitMQ.
+
+    \textbf{Justificación (orden de los mensajes, si hay que volver
+    a leer eventos pasados, número de consumidores, costo de operación):}
+
+    Las solicitudes de certificados y la generación de pagos
+    requieren ser procesadas y confirmadas por sus respectivos
+    consumidores. Se utilizarán colas persistentes y confirmaciones
+    de procesamiento para evitar la pérdida de mensajes.
+
+    El orden se controlará por lote, verificando que el pago se
+    genere después de aprobar la calidad. No se necesita un orden
+    global ni volver a reproducir todos los eventos históricos,
+    puesto que los registros se conservan en la base de datos.
+
+    RabbitMQ permite mantener colas independientes para certificados,
+    pagos y actualizaciones del portal. Frente a Kafka, representa
+    una alternativa de menor complejidad operativa para los
+    4 desarrolladores y los 3 servidores disponibles, considerando
+    los 3000 lotes que se registran diariamente durante la cosecha.
+
 \end{respuesta}
 
 % ---------------- Inciso d ----------------
@@ -231,37 +239,50 @@
 		\toprule
 		\textbf{Contenedor (servicio)} & \textbf{Servidor} & \textbf{Red(es)} & \textbf{Volumen} & \textbf{Por qué ahí} \\
 		\midrule
-		\guia{...} & \guia{S1/S2/S3} & \guia{...} & \guia{sí/no} & \guia{...} \\
-		\guia{...} & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		\guia{...} & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
-		\guia{...} & \guia{...} & \guia{...} & \guia{...} & \guia{...} \\
+		 Núcleo modular PHP & S1 & red-core & No & Gestiona el  registro, la calidad y los pagos. \\
+		 MySQL central & S1 & red-core & Sí: datos-core & Conserva los registros y transacciones del núcleo. \\
+		 Consumidor de pagos & S1 & red-core & No & Procesa los pagos pendientes de RabbitMQ. \\
+		 Portal de compradores & S2 & red-portal & No & Aísla las consultas de los compradores. \\
+		 MySQL del portal & S2 & red-portal & Sí: datos-portal &  Conserva una copia de consulta de los lotes. \\
+		 Consumidor de estados & S2 & red-portal & No & Actualiza a información del portal mediante mensajes. \\
+		 RabbitMQ & S3 & red-mensajes & Sí: datos-mq & Conserva los mensajes pendientes de procesamiento. \\
+		 Servicio de certificados & S3 & red-mensajes & No & Aísla las llamadas al servicio fitosanitario externo. \\
 		\bottomrule
 	\end{tabularx}
 	\renewcommand{\arraystretch}{1}
-	\guia{Agregue las filas que necesite.}
 \end{respuesta}
 
 \begin{respuesta}[d.2 -- Justificación]
-	\textbf{Cómo evito que el portal afecte al registro de lotes:} \guia{...}
-	\vspace{0.8cm}
 
-	\textbf{Cómo actualizo un servicio sin perder datos:} \guia{...}
-	\vspace{0.8cm}
+    \textbf{Cómo evito que el portal afecte al registro de lotes:}
+
+    El portal se ejecutará en S2 con su propia base de datos y recibirá las actualizaciones mediante RabbitMQ. De esta manera, las consultas de los compradores extranjeros no consumirán directamente los recursos del servidor S1, encargado de procesar los 3000 lotes diarios. Además, se establecerán límites de CPU y memoria para los contenedores.
+
+    \textbf{Cómo actualizo un servicio sin perder datos:}
+
+    Se actualizará únicamente el contenedor del servicio correspondiente, utilizando imágenes Docker versionadas y conservando los volúmenes persistentes de MySQL y RabbitMQ. Antes de actualizar se realizarán respaldos de las bases de datos y se finalizarán las operaciones en curso. Los mensajes pendientes permanecerán en las colas hasta que los consumidores estén disponibles nuevamente. Si el núcleo no está disponible temporalmente, los centros de acopio conservarán sus registros localmente para sincronizarlos después.
+
 \end{respuesta}
 
 % ---------------- Inciso e ----------------
 \inciso{e}{0,5/10, Unidad I} Cuando un centro de acopio pierde el internet durante 40 minutos, el sistema queda dividido en dos partes que no se comunican. Decide qué debe priorizar el sistema en ese momento: \textbf{seguir registrando lotes}, aunque la sede central vea datos desactualizados (disponibilidad), o \textbf{rechazar registros} hasta que vuelva la conexión (consistencia). Justifica tu decisión con el modelo CAP. Explica cómo se pondrían de acuerdo los datos cuando vuelva la conexión, por ejemplo qué pasa si el mismo lote se registró dos veces.
 
 \begin{respuesta}[e -- Decisión según el modelo CAP]
-	\textbf{Mi sistema prioriza:} \guia{disponibilidad (AP) / consistencia (CP).}\\
-	\textbf{Justificación con el modelo CAP y los datos del caso:} \guia{...}
-	\vspace{1.0cm}
 
-	\textbf{Cómo se reconcilian los datos al volver la conexión:} \guia{...}
-	\vspace{1.0cm}
+    \textbf{Mi sistema prioriza:} Disponibilidad y tolerancia a particiones (AP) para el registro de lotes.
 
-	\textbf{Cómo evito que un lote quede registrado dos veces:} \guia{...}
-	\vspace{0.8cm}
+    \textbf{Justificación con el modelo CAP y los datos del caso:}
+
+    Durante una partición de red no es posible garantizar simultáneamente disponibilidad y consistencia fuerte. Debido a que los 5 centros de acopio sufren cortes de internet de 10 a 40 minutos y durante la cosecha se registran aproximadamente 3000 lotes diarios, se priorizará que los centros continúen operando. Se acepta que la sede central y el portal tengan información temporalmente desactualizada.
+
+    \textbf{Cómo se reconcilian los datos al volver la conexión:}
+
+    Los registros se almacenarán en una base de datos local con estado pendiente de sincronización. Cuando se restablezca la conexión, se enviarán al núcleo central mediante REST. Cada registro se marcará como sincronizado únicamente después de recibir una confirmación de almacenamiento. Si existen versiones contradictorias de un lote, se verificará su estado antes de actualizarlo y los conflictos no resolubles se revisarán manualmente.
+
+    \textbf{Cómo evito que un lote quede registrado dos veces:}
+
+    Cada lote tendrá un identificador único generado en el centro de acopio y asociado a su etiqueta física. La base de datos central tendrá una restricción de unicidad sobre dicho identificador. Los reintentos utilizarán el mismo identificador y serán idempotentes, evitando crear otro registro cuando el lote ya existe.
+
 \end{respuesta}
 
 \end{document}
